@@ -178,9 +178,9 @@ can be reopened later from Status. The steps are:
 Errors map to the fixed codes: `BUSY` when the lock is held, `AUTH_REQUIRED` when Google needs a sign-in,
 `VALIDATION_FAILED` for a bad file, `NOT_FOUND` for a missing folder.
 
-**Known mismatch to resolve.** The design document (section 6) says the import copies "the env file". The draft code
-deliberately does **not** copy `.env`, so the user alone can open the safety locks. Keep the code's behaviour and update
-the design document in the same pull request that adds the screen.
+**Safety decision:** the import deliberately does **not** copy `.env`, so the user alone controls the safety locks.
+The design document now matches this behaviour. The main process owns the folder and file dialogs; only the selected
+paths are passed to Python, which validates the source before importing.
 
 ### Data and safety
 
