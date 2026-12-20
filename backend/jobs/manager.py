@@ -115,10 +115,30 @@ class JobManager:
         if not isinstance(params, dict):
             raise ValidationFailed('Job parameters must be an object.')
         ctx = AppContext.load()
-        with self._mutex, closing(open_db(ctx.db_path, write=True)) as conn:
-            self._reconcile(ctx, conn)
+        with self._mutex:
             if method == 'jobs.start':
                 kind, args, campaign_id = _start_params(params)
+                if kind == 'setup.prepare_database':
+                    try:
+                        initial = open_db(ctx.db_path, write=True)
+                    except NotReady:
+                        # A fresh/old database has no usable jobs table yet. Bootstrap it first, then
+                        # persist the setup operation as a completed job so the normal API can report it.
+                        from backend.application.setup import prepare_database
+
+                        result = prepare_database(ctx)
+                        with closing(open_db(ctx.db_path, write=True)) as bootstrapped:
+                            job_id = store.create(bootstrapped, kind, args, campaign_id)
+                            store.set_running(bootstrapped, job_id, os.getpid())
+                            store.finish(bootstrapped, job_id, 'succeeded', result=result)
+                        self._observed[(ctx.db_path, job_id)] = (None, 0)
+                        return {'job_id': job_id}
+                    else:
+                        initial.close()
+            with closing(open_db(ctx.db_path, write=True)) as conn:
+                self._reconcile(ctx, conn)
+                if method == 'jobs.start':
+                    kind, args, campaign_id = _start_params(params)
                 if campaign_id is not None:
                     from backend.application.campaigns import get_campaign
                     get_campaign(conn, campaign_id)
