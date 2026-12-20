@@ -191,9 +191,12 @@ that Python computed.
   against it, never against the working directory. `services/logger.py` must stop creating `logs/` at import.
 - **Configuration.** The env file stays the source for the safety locks. Other settings (tracking options, limits)
   can later move to a settings table, and are changed only through validated operations.
-- **Moving an existing installation.** An explicit "import existing data" job copies the env file, database,
-  templates and `tab_mapping.json` into the data folder, runs `db migrate` (which backs up first) and **never deletes
-  the originals**. Without it the app starts empty.
+- **Moving an existing installation.** An explicit "import existing data" job copies supported data files,
+  credentials, tokens, templates, assets and the database into the data folder, runs migrations (backing up before
+  upgrades) and **never deletes or changes the originals**. It never copies `.env`: safety locks and environment
+  settings remain under the user's control and must be configured separately. Existing destination files are skipped,
+  and an empty destination database is kept as a timestamped side copy before the imported database is installed.
+  Source paths are selected by a dialog owned by Electron main; Python still validates that the selected path exists.
 - **Scheduled tasks** (`scripts/install_*.ps1`) gain a parameter for the packaged executable and keep their
   "plan only unless `-Install`" behaviour.
 
