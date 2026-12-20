@@ -56,7 +56,13 @@ def run(job_id: int) -> int:
                 store.finish(conn, job_id, 'cancelled')
                 return 0
             kind = job['kind']
-            if kind == 'auth.sign_in':
+            if kind == 'setup.prepare_database':
+                result = setup.prepare_database(ctx, lock_held=True, progress=progress)
+            elif kind == 'setup.import_installation':
+                result = setup.import_installation(ctx, params['source'], progress=progress, lock_held=True)
+            elif kind == 'setup.import_client':
+                result = setup.import_client(ctx, params['source'], lock_held=True)
+            elif kind == 'auth.sign_in':
                 result = setup.sign_in(ctx)
             elif kind == 'sheets.inspect':
                 result = setup.inspect_sheet(ctx, conn, params['url'], params.get('worksheet'),
