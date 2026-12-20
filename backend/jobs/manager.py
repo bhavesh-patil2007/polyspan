@@ -12,7 +12,7 @@ from threading import Lock
 
 from backend.application.context import AppContext
 from backend.application.db import open_db
-from backend.application.errors import AppError, NotReady, ValidationFailed
+from backend.application.errors import AppError, NotFound, NotReady, ValidationFailed
 from backend.jobs import JOB_KINDS, TERMINAL, store
 from services.run_lock import RunLock
 
@@ -185,7 +185,12 @@ class JobManager:
                 db_path, job_id = key
                 if db_path != ctx.db_path:
                     continue
-                row = store.get(conn, job_id)
+                try:
+                    row = store.get(conn, job_id)
+                except NotFound:
+                    # The setup import may be swapping databases between copying and restoring
+                    # the destination home's job history. The next event tick will see it again.
+                    continue
                 terminal = row['status'] in TERMINAL
                 snapshot = store.public(row, with_result=terminal)
                 if snapshot == previous and now - last_event < HEARTBEAT_SECONDS:
