@@ -209,8 +209,33 @@ def _db_is_empty(path: str) -> bool:
         conn.close()
 
 
+def _restore_jobs(path: str, preserved_jobs: list[dict[str, Any]]) -> None:
+    """Keep the destination home's job history when its empty database is replaced by an import."""
+    if not preserved_jobs:
+        return
+    conn = sqlite3.connect(path)
+    try:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
+        if not columns:
+            return
+        names = ', '.join(f'"{name}"' for name in columns)
+        placeholders = ', '.join('?' for _ in columns)
+        conn.execute('BEGIN IMMEDIATE')
+        conn.execute('DELETE FROM jobs')
+        for job in preserved_jobs:
+            conn.execute(f'INSERT INTO jobs ({names}) VALUES ({placeholders})',
+                         [job.get(name) for name in columns])
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def import_installation(ctx: AppContext, source: str, progress: Callable[[dict], None] = lambda _: None,
-                        *, lock_held: bool = False) -> dict[str, Any]:
+                        *, lock_held: bool = False,
+                        preserved_jobs: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
     """Copy an existing Polyspan folder's data into the home. Never deletes or changes anything in `source`, never
     overwrites a file in the home (an EMPTY database made by "Prepare database" is set aside, not deleted), and never
     copies `.env`."""
@@ -268,6 +293,8 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
         if 'data/tracking.db' in copied:
             progress({'stage': 'upgrading the copied database'})
             report = prepare_database(ctx, lock_held=True, progress=progress)
+            if preserved_jobs is not None:
+                _restore_jobs(ctx.db_path, preserved_jobs)
             if report['backup_path']:
                 notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
     finally:
