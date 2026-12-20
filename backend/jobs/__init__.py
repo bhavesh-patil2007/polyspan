@@ -5,6 +5,7 @@ OS file lock for its job while it runs (released by the OS if it crashes), so an
 dead one. Every worker takes the shared Polyspan run lock before executing its operation.
 """
 
-JOB_KINDS = ('auth.sign_in', 'sheets.inspect', 'campaign.plan', 'campaign.send', 'campaign.refresh')
+JOB_KINDS = ('auth.sign_in', 'sheets.inspect', 'campaign.plan', 'campaign.send', 'campaign.refresh',
+              'setup.prepare_database', 'setup.import_installation', 'setup.import_client')
 ACTIVE = ('queued', 'running')
 TERMINAL = ('succeeded', 'failed', 'cancelled', 'interrupted')
