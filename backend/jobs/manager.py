@@ -40,6 +40,16 @@ def _start_params(params):
     if kind == 'campaign.send':
         fields = {key: _positive(args.get(key), key) for key in ('plan_job_id', 'confirm_count')}
         fields['plan_token'] = args.get('plan_token')
+    elif kind == 'setup.import_installation':
+        source = args.get('source')
+        if not isinstance(source, str) or not source.strip():
+            raise ValidationFailed('source must be a non-empty path.')
+        fields['source'] = source
+    elif kind == 'setup.import_client':
+        source = args.get('source')
+        if not isinstance(source, str) or not source.strip():
+            raise ValidationFailed('source must be a non-empty path.')
+        fields['source'] = source
     elif kind == 'sheets.inspect':
         for key in ('url', 'worksheet'):
             value = args.get(key)
