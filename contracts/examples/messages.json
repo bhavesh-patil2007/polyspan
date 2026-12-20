@@ -548,5 +548,78 @@
         ]
       }
     }
+  },
+  {
+    "name": "start setup.prepare_database",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "setup-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.prepare_database"
+      }
+    }
+  },
+  {
+    "name": "start setup.import_installation",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "setup-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.import_installation",
+        "params": {
+          "source": "/tmp/old-polyspan"
+        }
+      }
+    }
+  },
+  {
+    "name": "start setup.import_client",
+    "type": "request",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "request_id": "setup-1",
+      "method": "jobs.start",
+      "params": {
+        "kind": "setup.import_client",
+        "params": {
+          "source": "/tmp/credentials.json"
+        }
+      }
+    }
+  },
+  {
+    "name": "setup import progress",
+    "type": "event",
+    "valid": true,
+    "value": {
+      "protocol_version": 1,
+      "event": "job.progress",
+      "job_id": 7,
+      "seq": 1,
+      "data": {
+        "id": 7,
+        "kind": "setup.import_installation",
+        "status": "running",
+        "campaign_id": null,
+        "progress": {
+          "stage": "copying templates",
+          "completed": 2,
+          "total": 4
+        },
+        "cancel_requested": false,
+        "error": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": null
+      },
+      "heartbeat": false
+    }
   }
 ]
