@@ -218,3 +218,52 @@ def test_wire_job_errors_do_not_expose_stored_provider_text(job_home):
     job = JobManager().request('jobs.get', {'job_id': job_id})
     assert job['error'] == {'code': 'CONFLICT', 'message': 'The request conflicts with the current state.'}
     assert job['result'] is None
+
+
+def test_first_setup_job_bootstraps_a_database_before_the_jobs_table_exists(tmp_path, monkeypatch):
+    from backend.infrastructure.database import load_migrations
+
+    home = tmp_path / 'first-run'
+    home.mkdir()
+    monkeypatch.setenv('POLYSPAN_HOME', str(home))
+    monkeypatch.setenv('POLYSPAN_ENV_FILE', str(home / '.env'))
+    monkeypatch.delenv('TRACKING_DB_PATH', raising=False)
+    ctx = AppContext.load()
+    assert not os.path.exists(ctx.db_path)
+
+    manager = JobManager()
+    job_id = manager.request('jobs.start', {'kind': 'setup.prepare_database'})['job_id']
+    job = manager.request('jobs.get', {'job_id': job_id})
+
+    assert job['status'] == 'succeeded'
+    assert job['result']['from_version'] == 0
+    assert job['result']['to_version'] == len(load_migrations())
+    assert job['result']['applied']
+    assert manager.events()[0]['event'] == 'job.finished'
+    assert_locks_released(ctx, job_id)
+
+
+def test_setup_client_import_runs_in_a_worker_and_releases_the_run_lock(job_home, tmp_path):
+    source = tmp_path / 'credentials.json'
+    source.write_text(json.dumps({
+        'installed': {
+            'client_id': 'desktop-client.apps.googleusercontent.com',
+            'auth_uri': 'https://accounts.google.com/o/oauth2/auth',
+            'token_uri': 'https://oauth2.googleapis.com/token',
+        }
+    }), encoding='utf-8')
+
+    manager = JobManager()
+    job_id = manager.request('jobs.start', {
+        'kind': 'setup.import_client',
+        'params': {'source': str(source)},
+    })['job_id']
+    child = manager._children[(job_home.db_path, job_id)]
+    assert child.wait(timeout=10) == 0
+
+    job = manager.request('jobs.get', {'job_id': job_id})
+    assert job['status'] == 'succeeded'
+    assert job['result'] == {'imported': True, 'unchanged': False, 'backup_path': None}
+    assert 'client_id' not in json.dumps(job)
+    assert os.path.isfile(job_home.credentials_file)
+    assert_locks_released(job_home, job_id)
