@@ -21,6 +21,13 @@ Public error messages come only from the schema catalog. Provider or application
 as an IPC error. Existing internal job states are preserved, including the interrupted status.
 
 `jobs.list` defaults to 50 jobs, accepts a maximum of 100, and returns `next_cursor`, which is null at the end.
+`jobs.start` also supports `setup.prepare_database` (no parameters), `setup.import_installation` and
+`setup.import_client` (each receives a `source` path selected by an Electron main-process file dialog). Setup jobs
+run in the Python worker under the shared `RunLock`; the import job emits progress stages. The renderer never
+supplies a raw filesystem path. The setup functions verify that the selected source is an existing folder or file,
+never copy `.env`, and never return OAuth client contents. `setup.prepare_database` and `setup.import_installation`
+return the migration versions, applied migrations, backup path, copied items, skipped items and notes as appropriate.
+
 Send via `jobs.start` with kind `campaign.send` only after planning. The nested params require the campaign ID,
 completed plan job ID, plan token, and confirmed count. The Python worker checks these against the stored plan and
 continues to recompute the plan before any send. Job-specific progress and successful result payloads are JSON objects
