@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (!ownsFrame(view, event, page) || args.length !== 1) throw Error("Request denied");
     const params = args[0];
     if (!params || typeof params !== "object" || !("job_id" in params) ||
-        !Number.isSafeInteger(params.job_id) || params.job_id <= 0 ||
+        typeof params.job_id !== "number" || !Number.isSafeInteger(params.job_id) || params.job_id <= 0 ||
         Object.keys(params).length !== 1) throw Error("Request denied");
     try {
       return await service.cancelJob(params.job_id);
