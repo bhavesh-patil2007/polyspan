@@ -732,8 +732,7 @@ export const schemas = {
               }
             },
             "required": [
-              "kind",
-              "params"
+              "kind"
             ],
             "additionalProperties": false
           },
