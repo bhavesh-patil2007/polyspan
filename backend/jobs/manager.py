@@ -122,8 +122,8 @@ class JobManager:
                     try:
                         initial = open_db(ctx.db_path, write=True)
                     except NotReady:
-                        # A fresh/old database has no usable jobs table yet. Bootstrap it first, then
-                        # persist the setup operation as a completed job so the normal API can report it.
+                        # Before the first migration there is no jobs table to queue against.
+                        # Bootstrap the database, then persist the completed setup job in that new table.
                         from backend.application.setup import prepare_database
 
                         result = prepare_database(ctx)
@@ -135,37 +135,39 @@ class JobManager:
                         return {'job_id': job_id}
                     else:
                         initial.close()
+                with closing(open_db(ctx.db_path, write=True)) as conn:
+                    self._reconcile(ctx, conn)
+                    if campaign_id is not None:
+                        from backend.application.campaigns import get_campaign
+                        get_campaign(conn, campaign_id)
+                    job_id = store.create(conn, kind, args, campaign_id)
+                    try:
+                        self._children[(ctx.db_path, job_id)] = spawn_worker(ctx, job_id)
+                    except OSError as exc:
+                        store.finish(conn, job_id, 'failed', code='INTERNAL',
+                                     message='Could not start the job worker.')
+                        raise AppError('Could not start the job worker.', {'job_id': job_id}) from exc
+                    self._observed[(ctx.db_path, job_id)] = (None, 0)
+                    return {'job_id': job_id}
+
             with closing(open_db(ctx.db_path, write=True)) as conn:
                 self._reconcile(ctx, conn)
-                if method == 'jobs.start':
-                    kind, args, campaign_id = _start_params(params)
-                if campaign_id is not None:
-                    from backend.application.campaigns import get_campaign
-                    get_campaign(conn, campaign_id)
-                job_id = store.create(conn, kind, args, campaign_id)
-                try:
-                    self._children[(ctx.db_path, job_id)] = spawn_worker(ctx, job_id)
-                except OSError as exc:
-                    store.finish(conn, job_id, 'failed', code='INTERNAL', message='Could not start the job worker.')
-                    raise AppError('Could not start the job worker.', {'job_id': job_id}) from exc
-                self._observed[(ctx.db_path, job_id)] = (None, 0)
-                return {'job_id': job_id}
-            if method == 'jobs.list':
-                limit = _positive(params.get('limit', 50), 'limit')
-                if limit > 100:
-                    raise ValidationFailed('limit cannot exceed 100.')
-                cursor = params.get('cursor')
-                if cursor is not None:
-                    _positive(cursor, 'cursor')
-                rows = store.recent(conn, limit + 1, cursor)
-                return {'jobs': [store.public(row, with_result=False) for row in rows[:limit]],
-                        'next_cursor': rows[limit - 1]['id'] if len(rows) > limit else None}
-            job_id = _positive(params.get('job_id'), 'job_id')
-            store.get(conn, job_id)
-            if method == 'jobs.cancel':
-                store.request_cancel(conn, job_id)
-                self._observed.setdefault((ctx.db_path, job_id), (None, 0))
-            return store.public(store.get(conn, job_id))
+                if method == 'jobs.list':
+                    limit = _positive(params.get('limit', 50), 'limit')
+                    if limit > 100:
+                        raise ValidationFailed('limit cannot exceed 100.')
+                    cursor = params.get('cursor')
+                    if cursor is not None:
+                        _positive(cursor, 'cursor')
+                    rows = store.recent(conn, limit + 1, cursor)
+                    return {'jobs': [store.public(row, with_result=False) for row in rows[:limit]],
+                            'next_cursor': rows[limit - 1]['id'] if len(rows) > limit else None}
+                job_id = _positive(params.get('job_id'), 'job_id')
+                store.get(conn, job_id)
+                if method == 'jobs.cancel':
+                    store.request_cancel(conn, job_id)
+                    self._observed.setdefault((ctx.db_path, job_id), (None, 0))
+                return store.public(store.get(conn, job_id))
 
     def events(self):
         ctx = AppContext.load()
