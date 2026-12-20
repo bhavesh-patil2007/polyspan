@@ -267,3 +267,28 @@ def test_setup_client_import_runs_in_a_worker_and_releases_the_run_lock(job_home
     assert 'client_id' not in json.dumps(job)
     assert os.path.isfile(job_home.credentials_file)
     assert_locks_released(job_home, job_id)
+
+
+def test_import_installation_worker_survives_database_replacement(job_home, tmp_path):
+    from backend.infrastructure.database import load_migrations, status, migrate
+
+    source = tmp_path / 'old-installation'
+    (source / 'data').mkdir(parents=True)
+    source_db = str(source / 'data' / 'tracking.db')
+    migrate(source_db, load_migrations()[:-1])
+
+    manager = JobManager()
+    job_id = manager.request('jobs.start', {
+        'kind': 'setup.import_installation',
+        'params': {'source': str(source)},
+    })['job_id']
+    child = manager._children[(job_home.db_path, job_id)]
+    assert child.wait(timeout=10) == 0
+
+    # The destination database was replaced by the imported one, but this job's
+    # history and terminal result must be present in the new database.
+    completed = JobManager().request('jobs.get', {'job_id': job_id})
+    assert completed['status'] == 'succeeded'
+    assert 'data/tracking.db' in completed['result']['copied']
+    assert status(job_home.db_path)['current'] == len(load_migrations())
+    assert_locks_released(job_home, job_id)
