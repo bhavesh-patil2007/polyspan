@@ -87,46 +87,69 @@ def _run_lock(ctx: AppContext):
     return lock
 
 
-def prepare_database(ctx: AppContext) -> dict[str, Any]:
-    """Create the database, or upgrade it (an existing database is backed up first)."""
-    lock = _run_lock(ctx)
+def prepare_database(ctx: AppContext, *, lock_held: bool = False,
+                     progress: Callable[[dict], None] = lambda _: None) -> dict[str, Any]:
+    """Create or upgrade the database, backing up an existing database before applying migrations.
+
+    Job workers already hold the shared RunLock; direct callers acquire it here.
+    """
+    lock = None if lock_held else _run_lock(ctx)
     try:
+        progress({'stage': 'preparing database'})
         report = migrate(ctx.db_path)
+        progress({'stage': 'database ready'})
     except MigrationError as exc:
         raise AppError(f'The database was not changed: {exc}') from exc
     finally:
-        lock.release()
+        if lock is not None:
+            lock.release()
     return {'from_version': report.from_version, 'to_version': report.to_version, 'applied': list(report.applied),
             'backup_path': report.backup_path}
 
 
-def import_client(ctx: AppContext, source: str) -> dict[str, Any]:
-    """Copy a Google OAuth client file into the home. A different existing file is kept as a backup, never lost."""
+def import_client(ctx: AppContext, source: str, *, lock_held: bool = False) -> dict[str, Any]:
+    """Validate and import a small Google OAuth client file without exposing its contents."""
     from backend.integrations.google import MAX_CLIENT_FILE_BYTES, check_client_json
 
     if not os.path.isfile(source):
         raise NotFound('That file does not exist.')
-    if os.path.getsize(source) > MAX_CLIENT_FILE_BYTES:
-        raise ValidationFailed('That file is too large to be a Google OAuth client file.')
-    with open(source, encoding='utf-8') as f:
-        text = f.read()
-    problems = check_client_json(text)
-    if problems:
-        raise ValidationFailed('This is not a usable OAuth client file: ' + problems[0], {'problems': problems})
-    dest = ctx.credentials_file
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    backup = None
-    if os.path.isfile(dest):
-        with open(dest, encoding='utf-8') as f:
-            if f.read() == text:
-                return {'imported': True, 'unchanged': True, 'backup_path': None}
-        backup = f'{dest}.bak-{_stamp()}'
-        os.replace(dest, backup)
-    tmp = dest + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-    os.replace(tmp, dest)
-    return {'imported': True, 'unchanged': False, 'backup_path': backup}
+    lock = None if lock_held else _run_lock(ctx)
+    try:
+        # Bound the read as well as checking the size to avoid loading an unexpectedly large file.
+        if os.path.getsize(source) > MAX_CLIENT_FILE_BYTES:
+            raise ValidationFailed('That file is too large to be a Google OAuth client file.')
+        with open(source, encoding='utf-8') as f:
+            text = f.read(MAX_CLIENT_FILE_BYTES + 1)
+        if len(text.encode('utf-8')) > MAX_CLIENT_FILE_BYTES:
+            raise ValidationFailed('That file is too large to be a Google OAuth client file.')
+        problems = check_client_json(text)
+        if problems:
+            raise ValidationFailed('This is not a usable OAuth client file: ' + problems[0])
+        dest = ctx.credentials_file
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        backup = None
+        if os.path.isfile(dest):
+            with open(dest, encoding='utf-8') as f:
+                if f.read(MAX_CLIENT_FILE_BYTES + 1) == text:
+                    return {'imported': True, 'unchanged': True, 'backup_path': None}
+            backup = f'{dest}.bak-{_stamp()}'
+            suffix = 1
+            while os.path.exists(backup):
+                suffix += 1
+                backup = f'{dest}.bak-{_stamp()}-{suffix}'
+            os.replace(dest, backup)
+        tmp = dest + '.tmp'
+        try:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(tmp, dest)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        return {'imported': True, 'unchanged': False, 'backup_path': backup}
+    finally:
+        if lock is not None:
+            lock.release()
 
 
 def sign_in(ctx: AppContext) -> dict[str, Any]:
@@ -186,8 +209,8 @@ def _db_is_empty(path: str) -> bool:
         conn.close()
 
 
-def import_installation(ctx: AppContext, source: str, progress: Callable[[dict], None] = lambda _: None
-                        ) -> dict[str, Any]:
+def import_installation(ctx: AppContext, source: str, progress: Callable[[dict], None] = lambda _: None,
+                        *, lock_held: bool = False) -> dict[str, Any]:
     """Copy an existing Polyspan folder's data into the home. Never deletes or changes anything in `source`, never
     overwrites a file in the home (an EMPTY database made by "Prepare database" is set aside, not deleted), and never
     copies `.env`."""
@@ -199,17 +222,22 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
     copied: list[str] = []
     skipped: list[dict[str, str]] = []
     notes: list[str] = []
-    lock = _run_lock(ctx)
+    lock = None if lock_held else _run_lock(ctx)
     try:
-        for rel in FILES:
+        progress({'stage': 'copying configuration files', 'completed': 0, 'total': len(FILES)})
+        for index, rel in enumerate(FILES, start=1):
             _copy_file(os.path.join(source, rel), ctx.path(rel), rel, copied, skipped)
+            progress({'stage': 'copying configuration files', 'completed': index, 'total': len(FILES)})
         for folder, suffix in (('templates', '.txt'), ('assets', '.pdf')):
             src_dir = os.path.join(source, folder)
             if os.path.isdir(src_dir):
-                for name in sorted(os.listdir(src_dir)):
-                    if name.endswith(suffix) and os.path.isfile(os.path.join(src_dir, name)):
-                        rel = os.path.join(folder, name)
-                        _copy_file(os.path.join(src_dir, name), ctx.path(rel), rel, copied, skipped)
+                names = sorted(os.listdir(src_dir))
+                candidates = [name for name in names if name.endswith(suffix)
+                              and os.path.isfile(os.path.join(src_dir, name))]
+                for index, name in enumerate(candidates, start=1):
+                    rel = os.path.join(folder, name)
+                    _copy_file(os.path.join(src_dir, name), ctx.path(rel), rel, copied, skipped)
+                    progress({'stage': f'copying {folder}', 'completed': index, 'total': len(candidates)})
         progress({'stage': 'copying the database'})
         src_db = os.path.join(source, 'data', 'tracking.db')
         if os.path.isfile(src_db):
@@ -219,6 +247,10 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
             else:
                 if os.path.isfile(dest_db):
                     aside = f'{dest_db}.empty-before-import-{_stamp()}'
+                    suffix = 1
+                    while os.path.exists(aside):
+                        suffix += 1
+                        aside = f'{dest_db}.empty-before-import-{_stamp()}-{suffix}'
                     os.replace(dest_db, aside)
                     notes.append(f'The empty database that was there was kept as {os.path.basename(aside)}.')
                 os.makedirs(os.path.dirname(dest_db), exist_ok=True)
@@ -232,12 +264,13 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
                 copied.append('data/tracking.db')
         if os.path.isfile(os.path.join(source, '.env')):
             notes.append('Your .env file was NOT copied: the safety switches and other settings are yours to set. '
-                         f'Copy the lines you need into {ctx.env_file} yourself.')
+                         f'Configure them separately in {ctx.env_file} if needed.')
     finally:
-        lock.release()
+        if lock is not None:
+            lock.release()
     if 'data/tracking.db' in copied:
         progress({'stage': 'upgrading the copied database'})
-        report = prepare_database(ctx)
+        report = prepare_database(ctx, lock_held=lock_held, progress=progress)
         if report['backup_path']:
             notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
     notes.append('Nothing in the original folder was changed or deleted. Use only ONE folder from now on: set '
