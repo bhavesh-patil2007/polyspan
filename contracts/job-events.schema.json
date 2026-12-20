@@ -16,7 +16,10 @@
             "sheets.inspect",
             "campaign.plan",
             "campaign.refresh",
-            "campaign.send"
+            "campaign.send",
+            "setup.prepare_database",
+            "setup.import_installation",
+            "setup.import_client"
           ]
         },
         "status": {
@@ -118,7 +121,10 @@
             "sheets.inspect",
             "campaign.plan",
             "campaign.refresh",
-            "campaign.send"
+            "campaign.send",
+            "setup.prepare_database",
+            "setup.import_installation",
+            "setup.import_client"
           ]
         },
         "status": {
