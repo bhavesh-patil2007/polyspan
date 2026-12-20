@@ -265,14 +265,14 @@ def import_installation(ctx: AppContext, source: str, progress: Callable[[dict],
         if os.path.isfile(os.path.join(source, '.env')):
             notes.append('Your .env file was NOT copied: the safety switches and other settings are yours to set. '
                          f'Configure them separately in {ctx.env_file} if needed.')
+        if 'data/tracking.db' in copied:
+            progress({'stage': 'upgrading the copied database'})
+            report = prepare_database(ctx, lock_held=True, progress=progress)
+            if report['backup_path']:
+                notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
     finally:
         if lock is not None:
             lock.release()
-    if 'data/tracking.db' in copied:
-        progress({'stage': 'upgrading the copied database'})
-        report = prepare_database(ctx, lock_held=lock_held, progress=progress)
-        if report['backup_path']:
-            notes.append(f'The copied database was upgraded; its pre-upgrade copy is {report["backup_path"]}.')
     notes.append('Nothing in the original folder was changed or deleted. Use only ONE folder from now on: set '
                  f'POLYSPAN_HOME={ctx.home} for the command line and scheduled tasks too.')
     return {'source': source, 'home': ctx.home, 'copied': copied, 'skipped': skipped, 'notes': notes}
