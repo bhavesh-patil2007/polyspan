@@ -4,8 +4,8 @@ export type AppStatusParams = Record<string, never>;
 export type AppStatusResult = { "ready": boolean; "busy": boolean; "checks": Array<{ "id": "database" | "google_client" | "google_sign_in" | "tracking"; "ok": boolean; "message": string; }>; "env_file": string; "safety": { "dry_run": boolean; "sending_enabled": boolean; }; };
 export type HelloParams = Record<string, never>;
 export type HelloResult = { "protocol_version": ProtocolVersion; "application_version": string; "schema_version": number; };
-export type JobEventsListing = { "id": number; "kind": "auth.sign_in" | "sheets.inspect" | "campaign.plan" | "campaign.refresh" | "campaign.send"; "status": "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"; "campaign_id": number | null; "progress": Record<string, unknown>; "cancel_requested": boolean; "error": ProtocolError | null; "created_at": string; "started_at": string | null; "finished_at": string | null; };
-export type JobEventsSnapshot = { "id": number; "kind": "auth.sign_in" | "sheets.inspect" | "campaign.plan" | "campaign.refresh" | "campaign.send"; "status": "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"; "campaign_id": number | null; "progress": Record<string, unknown>; "cancel_requested": boolean; "error": ProtocolError | null; "created_at": string; "started_at": string | null; "finished_at": string | null; "result"?: Record<string, unknown> | null; };
+export type JobEventsListing = { "id": number; "kind": "auth.sign_in" | "sheets.inspect" | "campaign.plan" | "campaign.refresh" | "campaign.send" | "setup.prepare_database" | "setup.import_installation" | "setup.import_client"; "status": "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"; "campaign_id": number | null; "progress": Record<string, unknown>; "cancel_requested": boolean; "error": ProtocolError | null; "created_at": string; "started_at": string | null; "finished_at": string | null; };
+export type JobEventsSnapshot = { "id": number; "kind": "auth.sign_in" | "sheets.inspect" | "campaign.plan" | "campaign.refresh" | "campaign.send" | "setup.prepare_database" | "setup.import_installation" | "setup.import_client"; "status": "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"; "campaign_id": number | null; "progress": Record<string, unknown>; "cancel_requested": boolean; "error": ProtocolError | null; "created_at": string; "started_at": string | null; "finished_at": string | null; "result"?: Record<string, unknown> | null; };
 export type JobEventsEvent = { "protocol_version": ProtocolVersion; "event": "job.progress" | "job.finished"; "job_id": number; "seq": number; "data": JobEventsSnapshot; "heartbeat": boolean; };
 export type JobsCancelParams = { "job_id": number; };
 export type JobsCancelResult = JobEventsSnapshot;
@@ -13,7 +13,7 @@ export type JobsGetParams = { "job_id": number; };
 export type JobsGetResult = JobEventsSnapshot;
 export type JobsListParams = { "limit"?: number; "cursor"?: number | null; };
 export type JobsListResult = { "jobs": Array<JobEventsListing>; "next_cursor": number | null; };
-export type JobsStartParams = { "kind": "auth.sign_in"; "params"?: Record<string, never>; } | { "kind": "sheets.inspect"; "params": { "url": string; "worksheet"?: string | null; "template_id"?: number | null; }; } | { "kind": "campaign.plan"; "params": { "campaign_id": number; }; } | { "kind": "campaign.refresh"; "params": { "campaign_id": number; }; } | { "kind": "campaign.send"; "params": { "campaign_id": number; "plan_job_id": number; "plan_token": string; "confirm_count": number; }; };
+export type JobsStartParams = { "kind": "auth.sign_in"; "params"?: Record<string, never>; } | { "kind": "sheets.inspect"; "params": { "url": string; "worksheet"?: string | null; "template_id"?: number | null; }; } | { "kind": "campaign.plan"; "params": { "campaign_id": number; }; } | { "kind": "campaign.refresh"; "params": { "campaign_id": number; }; } | { "kind": "campaign.send"; "params": { "campaign_id": number; "plan_job_id": number; "plan_token": string; "confirm_count": number; }; } | { "kind": "setup.prepare_database"; "params": Record<string, never>; } | { "kind": "setup.import_installation"; "params": { "source": string; }; } | { "kind": "setup.import_client"; "params": { "source": string; }; };
 export type JobsStartResult = { "job_id": number; };
 export type PingParams = Record<string, never>;
 export type PingResult = { "pong": true; };
@@ -188,7 +188,10 @@ export const schemas = {
               "sheets.inspect",
               "campaign.plan",
               "campaign.refresh",
-              "campaign.send"
+              "campaign.send",
+              "setup.prepare_database",
+              "setup.import_installation",
+              "setup.import_client"
             ]
           },
           "status": {
@@ -290,7 +293,10 @@ export const schemas = {
               "sheets.inspect",
               "campaign.plan",
               "campaign.refresh",
-              "campaign.send"
+              "campaign.send",
+              "setup.prepare_database",
+              "setup.import_installation",
+              "setup.import_client"
             ]
           },
           "status": {
@@ -702,6 +708,79 @@ export const schemas = {
                   "plan_job_id",
                   "plan_token",
                   "confirm_count"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "kind",
+              "params"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "setup.prepare_database"
+              },
+              "params": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "kind",
+              "params"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "setup.import_installation"
+              },
+              "params": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "kind",
+              "params"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "setup.import_client"
+              },
+              "params": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                },
+                "required": [
+                  "source"
                 ],
                 "additionalProperties": false
               }
