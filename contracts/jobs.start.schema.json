@@ -187,8 +187,7 @@
             }
           },
           "required": [
-            "kind",
-            "params"
+            "kind"
           ],
           "additionalProperties": false
         },
