@@ -59,7 +59,16 @@ def run(job_id: int) -> int:
             if kind == 'setup.prepare_database':
                 result = setup.prepare_database(ctx, lock_held=True, progress=progress)
             elif kind == 'setup.import_installation':
-                result = setup.import_installation(ctx, params['source'], progress=progress, lock_held=True)
+                preserved_jobs = [dict(row) for row in conn.execute('SELECT * FROM jobs ORDER BY id').fetchall()]
+                result = setup.import_installation(
+                    ctx, params['source'], progress=progress, lock_held=True, preserved_jobs=preserved_jobs
+                )
+                if 'data/tracking.db' in result['copied']:
+                    # The import replaced the database file. Reopen the worker connection so the
+                    # terminal result is written to the newly imported database, not the old file.
+                    conn.close()
+                    conn = open_db(ctx.db_path, write=True)
+                    progress({'stage': 'database imported'})
             elif kind == 'setup.import_client':
                 result = setup.import_client(ctx, params['source'], lock_held=True)
             elif kind == 'auth.sign_in':
